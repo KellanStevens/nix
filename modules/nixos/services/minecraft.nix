@@ -1,15 +1,6 @@
 { pkgs, ... }:
 
 let
-  # nixpkgs is on build 223; pin the newer stable build.
-  paper = pkgs.papermc.overrideAttrs (_: {
-    version = "26.3-244";
-    src = pkgs.fetchurl {
-      url = "https://fill-data.papermc.io/v1/objects/9601f9a26a2a52a0f2c807cf1abf691f96ee4fb287878313b601cebc2c51eabf/paper-26.3-244.jar";
-      hash = "sha256-lgH5omoqUqDyyAfPGr9pH5buT7KHh4MTtgHOvCxR6r8=";
-    };
-  });
-
   heap = "6G";
 
   # Aikar's flags: https://docs.papermc.io/paper/aikars-flags
@@ -42,7 +33,7 @@ in
 {
   services.minecraft-server = {
     enable = true;
-    package = paper;
+    package = pkgs.papermc;
 
     # Accepting the Minecraft EULA: https://aka.ms/MinecraftEULA
     eula = true;
