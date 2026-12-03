@@ -1,0 +1,59 @@
+{
+  "use_auth": true,
+  "url_base": "/decypharr",
+  "debrids": [
+    {
+      "provider": "realdebrid",
+      "name": "RD Primary",
+      "api_key": "REAL_DEBRID_API_KEY",
+      "download_uncached": true,
+      "rate_limit": "200/minute",
+      "workers": 50,
+      "minimum_free_slot": 0,
+      "limit": 0,
+      "torrents_refresh_interval": "5m",
+      "download_links_refresh_interval": "10m",
+      "auto_expire_links_after": "24h",
+      "unpack_rar": true
+    }
+  ],
+  "mount": {
+    "type": "dfs",
+    "mount_path": "/mnt/home-server/decypharr",
+    "dfs": {
+      "cache_dir": "/cache",
+      "chunk_size": "10MB",
+      "disk_cache_size": "100GB",
+      "cache_expiry": "24h",
+      "cache_cleanup_interval": "1h",
+      "daemon_timeout": "30m",
+      "uid": 1001,
+      "gid": 1001,
+      "umask": "022"
+    }
+  },
+  "arrs": [
+    {
+      "name": "Sonarr (Auto)",
+      "host": "http://sonarr:8989",
+      "token": "ARR_API_KEY",
+      "source": "auto"
+    },
+    {
+      "name": "Radarr (Auto)",
+      "host": "http://radarr:7878",
+      "token": "ARR_API_KEY",
+      "source": "auto"
+    }
+  ],
+  "download_folder": "/mnt/home-server/symlinks",
+  "categories": [
+    "sonarr",
+    "radarr"
+  ],
+  "default_download_action": "symlink",
+  "hearsay": {
+    "enabled": false,
+    "publish": false
+  }
+}

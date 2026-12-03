@@ -1,66 +1,133 @@
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 let
-  revision = "3a85452355cca612c0328ef968e9b5ea87256c75";
-  source = builtins.fetchTarball {
-    url = "https://codeload.github.com/DavidPullinger/home-theatre/tar.gz/${revision}";
-    sha256 = "0xg18921cdkzrj18npjbsya3cy2w0b5gmjv7k4x8xsqmr25wr0dh";
-  };
-  user = "kellan.stevens";
   state = "/var/lib/home-theatre";
   data = "/mnt/home-server";
-  environment = pkgs.runCommand "home-theatre-env-example" { } ''
-    substitute ${source}/.env.example "$out" \
-      --replace-fail "PGID=1000" "PGID=${toString config.ids.gids.users}" \
-      --replace-fail "TZ=Etc/UTC" "TZ=Africa/Johannesburg"
-  '';
+  user = "kellan.stevens";
+  uid = toString config.users.users.${user}.uid;
+  gid = toString config.ids.gids.users;
+  apps = [ "radarr" "sonarr" "prowlarr" ];
+  units = apps ++ [ "caddy" "jellyfin" "flaresolverr" "docker-decypharr" "docker-sightseerr" "queue-cleaner" ];
+  services = map (name: "${name}.service") units;
+  setup = "${pkgs.python3}/bin/python3 ${./home-theatre/setup.py}";
+  dirs = [ "" "/cache" "/decypharr" "/symlinks" "/symlinks/sonarr" "/symlinks/radarr"
+    "/media" "/media/movies" "/media/tv" ];
 in
 {
-  virtualisation.docker.enable = true;
+  services = lib.genAttrs apps (name: {
+    enable = true;
+    settings.server = { urlbase = "/${name}"; bindaddress = "127.0.0.1"; };
+    settings.auth.method = "Forms";
+    environmentFiles = [ "/run/home-theatre/${name}" ];
+  } // lib.optionalAttrs (name != "prowlarr") { inherit user; group = "users"; }) // {
+    flaresolverr.enable = true;
+    jellyfin = { enable = true; inherit user; group = "users"; };
+    caddy = {
+      enable = true;
+      virtualHosts.":80".extraConfig = ''
+        reverse_proxy /jellyfin* 127.0.0.1:8096
+        reverse_proxy /radarr* 127.0.0.1:7878
+        reverse_proxy /sonarr* 127.0.0.1:8989
+        reverse_proxy /prowlarr* 127.0.0.1:9696
+        reverse_proxy /decypharr* 127.0.0.1:8282 {
+          header_down Location ^/(login|register)?(\?.*)?$ /decypharr/$1$2
+        }
+        reverse_proxy 127.0.0.1:5055
+      '';
+    };
+  };
+
   boot.kernelModules = [ "fuse" ];
+  virtualisation.oci-containers = {
+    backend = "docker";
+    containers = {
+      decypharr = {
+        image = "cy01/blackhole:latest";
+        environment = { PUID = uid; PGID = gid; TZ = config.time.timeZone; };
+        volumes = [ "${state}/services/decypharr/config:/app" "${data}/cache:/cache" "${data}:${data}:rshared" ];
+        extraOptions = [ "--network=host" "--device=/dev/fuse" "--cap-add=SYS_ADMIN" "--security-opt=apparmor:unconfined" ];
+      };
+      sightseerr = {
+        image = "ghcr.io/davidpullinger/sightseerr:latest";
+        user = "${uid}:${gid}";
+        volumes = [ "${state}/services/seerr/config:/app/config" ];
+        extraOptions = [ "--network=host" "--init" ];
+      };
+    };
+  };
+
   networking.firewall.allowedTCPPorts = [ 80 8096 ];
   networking.firewall.allowedUDPPorts = [ 7359 ];
+  systemd.tmpfiles.rules =
+    map (dir: "d ${data}${dir} 0755 ${user} users -") dirs
+    ++ map (dir: "d ${state}${dir} 0700 ${user} users -")
+      [ "" "/services/decypharr/config" "/services/seerr/config" ];
 
-  environment.etc."home-theatre/env.example".source = environment;
-  systemd.tmpfiles.rules = [
-    "d ${state} 0700 ${user} users -"
-  ] ++ map (dir: "d ${data}${dir} 0755 ${user} users -") [
-    "" "/decypharr" "/symlinks" "/media" "/media/movies" "/media/tv" "/cache"
+  environment.etc."home-theatre/decypharr.json".source = ./home-theatre/decypharr.json;
+  environment.etc."home-theatre/env.example".text = ''
+    ADMIN_USER=admin
+    ADMIN_PASSWORD=
+    REAL_DEBRID_API_KEY=
+    PUID=${uid}
+    PGID=${gid}
+    DATA_DIR=${data}
+    METADATA_COUNTRY=ZA
+    MAX_BITRATE_MBPS=25
+    MIN_SEEDERS=5
+    NTFY_URL=https://ntfy.sh
+    NTFY_TOPIC=off
+  '';
+
+  systemd.services = lib.mkMerge [
+    (lib.genAttrs units (_: {
+      wantedBy = lib.mkForce [];
+      partOf = [ "home-theatre.service" ];
+      requires = [ "home-theatre-prepare.service" ];
+      after = [ "home-theatre-prepare.service" ];
+    }))
+    {
+      home-theatre-prepare = {
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          User = user;
+          Group = "users";
+          RuntimeDirectory = "home-theatre";
+          RuntimeDirectoryMode = "0700";
+          UMask = "0077";
+          ExecStart = "${setup} prepare";
+        };
+        unitConfig.RequiresMountsFor = [ state data ];
+      };
+      home-theatre-mount = {
+        requires = [ "docker-decypharr.service" ];
+        after = [ "docker-decypharr.service" ];
+        serviceConfig = { Type = "oneshot"; TimeoutStartSec = "5min"; RemainAfterExit = true; };
+        script = ''
+          until ${pkgs.util-linux}/bin/mountpoint -q ${data}/decypharr; do sleep 2; done
+        '';
+      };
+      queue-cleaner.serviceConfig = {
+        DynamicUser = true;
+        EnvironmentFile = "/run/home-theatre/queue-cleaner";
+        ExecStart = "${pkgs.python3}/bin/python3 -u ${./home-theatre/queue-cleaner.py}";
+        Restart = "on-failure";
+      };
+      home-theatre = {
+        wantedBy = [ "multi-user.target" ];
+        # Start dependents only after credentials have been installed.
+        unitConfig.ConditionPathExists = "${state}/.env";
+        path = [ pkgs.systemd ];
+        script = ''
+          systemctl start ${lib.concatStringsSep " " services}
+          exec ${setup} configure
+        '';
+        serviceConfig = { Type = "oneshot"; RemainAfterExit = true; TimeoutStartSec = "30min"; };
+      };
+    }
+    (lib.genAttrs [ "jellyfin" "sonarr" "radarr" ] (_: {
+      requires = [ "home-theatre-mount.service" ];
+      after = [ "home-theatre-mount.service" ];
+    }))
   ];
-
-  systemd.services.home-theatre = {
-    description = "Home theatre media stack";
-    wantedBy = [ "multi-user.target" ];
-    requires = [ "docker.service" ];
-    after = [ "docker.service" "network-online.target" ];
-    wants = [ "network-online.target" ];
-    unitConfig.RequiresMountsFor = "${data} ${state}";
-    unitConfig.ConditionPathExists = "${state}/.env";
-    path = [ config.virtualisation.docker.package pkgs.coreutils pkgs.util-linux pkgs.gnugrep ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      TimeoutStartSec = "30min";
-      WorkingDirectory = state;
-      User = user;
-      Group = "users";
-      SupplementaryGroups = [ "docker" ];
-      ExecStop = "${config.virtualisation.docker.package}/bin/docker compose down";
-    };
-    script = ''
-      findmnt -no PROPAGATION --target ${data} | grep -q '^shared' || {
-        echo "Decypharr requires a shared mount at ${data}" >&2
-        exit 1
-      }
-      install -m 644 ${source}/{Caddyfile,docker-compose.yml} .
-      install -m 644 ${environment} .env.example
-      install -d scripts templates
-      install -m 644 ${source}/scripts/*.py scripts/
-      install -m 644 ${source}/templates/*.json templates/
-      for app in decypharr prowlarr radarr sonarr jellyfin seerr; do
-        install -d "services/$app/config"
-      done
-      exec ${pkgs.python3}/bin/python3 scripts/bootstrap.py
-    '';
-  };
 }

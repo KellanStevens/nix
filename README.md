@@ -144,22 +144,21 @@ nix-rebuild
 
 ### Home theatre on slim
 
-The `home-theatre` systemd unit runs the upstream Docker Compose stack. Nix
-pins the Compose definitions, Caddy routes and bootstrap script. Container
-images use the upstream tags. This configuration uses CPU transcoding.
+NixOS runs Caddy, Jellyfin, Radarr, Sonarr, Prowlarr, FlareSolverr and
+the queue cleaner as systemd services. NixOS manages Decypharr and Sightseerr
+as OCI containers. Jellyfin uses CPU transcoding.
 
-From this checkout, activate the host configuration and prepare the private
-environment file once:
+Activate the configuration and create the private settings file on first setup:
 
 ```sh
 sudo nixos-rebuild switch --flake .#slim
 install -m 600 /etc/home-theatre/env.example /var/lib/home-theatre/.env
 ```
 
-Set `ADMIN_PASSWORD` and `REAL_DEBRID_API_KEY` in that file. Keep the supplied
-user, group and data path. Bootstrap generates the application API keys.
-Run `sudo systemctl start home-theatre` and follow setup with
-`journalctl -fu home-theatre`. Open `http://slim/` for Sightseerr or
-`http://slim:8096` for Jellyfin. The unit starts automatically on subsequent
-boots. Application settings live in `/var/lib/home-theatre/services`, and
-media links and the streaming cache live under `/mnt/home-server`.
+Set `ADMIN_PASSWORD` and `REAL_DEBRID_API_KEY` in that file, then run
+`sudo systemctl start home-theatre`. Follow provisioning with
+`journalctl -fu home-theatre`. Setup generates the application API keys,
+connects the services and creates movie and TV libraries. Subsequent boots
+start the stack automatically. Open `http://slim/` for Sightseerr or
+`http://slim:8096` for Jellyfin. The media links and streaming cache live
+under `/mnt/home-server`. Set `NTFY_TOPIC` to enable queue notifications.
