@@ -141,3 +141,25 @@ nix-rebuild
 > The macOS activation removes Homebrew formulae and casks that are not listed
 > in `modules/macos/homebrew` (shared plus that Mac's `work.nix` or
 > `personal.nix`).
+
+### Home theatre on slim
+
+The `home-theatre` systemd unit runs the upstream Docker Compose stack. Nix
+pins the Compose definitions, Caddy routes and bootstrap script. Container
+images use the upstream tags. This configuration uses CPU transcoding.
+
+From this checkout, activate the host configuration and prepare the private
+environment file once:
+
+```sh
+sudo nixos-rebuild switch --flake .#slim
+install -m 600 /etc/home-theatre/env.example /var/lib/home-theatre/.env
+```
+
+Set `ADMIN_PASSWORD` and `REAL_DEBRID_API_KEY` in that file. Keep the supplied
+user, group and data path. Bootstrap generates the application API keys.
+Run `sudo systemctl start home-theatre` and follow setup with
+`journalctl -fu home-theatre`. Open `http://slim/` for Sightseerr or
+`http://slim:8096` for Jellyfin. The unit starts automatically on subsequent
+boots. Application settings live in `/var/lib/home-theatre/services`, and
+media links and the streaming cache live under `/mnt/home-server`.
