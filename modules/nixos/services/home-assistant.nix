@@ -10,6 +10,7 @@
       "homekit"
       "homekit_controller"
       "matter"
+      "music_assistant"
       # HACS became the built-in Marketplace in 2026.11. On first start
       # Home Assistant migrates the old HACS data into it.
       "marketplace"

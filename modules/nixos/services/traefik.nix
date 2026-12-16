@@ -65,6 +65,12 @@
             service = "hassio-service";
             tls = {};
           };
+          musicassistant = {
+            rule = "Host(`musicassistant.local.kellanstevens.com`)";
+            entryPoints = [ "websecure" ];
+            service = "musicassistant-service";
+            tls = {};
+          };
           stremio = {
             rule = "Host(`stremio.local.kellanstevens.com`)";
             entryPoints = [ "websecure" ];
@@ -82,6 +88,11 @@
                 }
               ];
             };
+          };
+          musicassistant-service = {
+            loadBalancer.servers = [
+              { url = "http://10.0.0.110:8095"; }
+            ];
           };
           stremio-service = {
             loadBalancer = {
